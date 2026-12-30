@@ -1,0 +1,41 @@
+:root {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #1f2328;
+  --line: #d8dee4;
+  --muted: #59636e;
+  --accent: #2f6feb;
+  --todo: #eef2f7;
+  --doing: #fff6e0;
+  --done: #e9f7ee;
+}
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 10px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+input, textarea, select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.muted { color: var(--muted); }
+.error { color: #b42318; }
+.stack { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(200px, 1fr)) 240px; gap: 12px; align-items: start; }
+.column { border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.column h3 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; }
+.column-todo { background: var(--todo); }
+.column-doing { background: var(--doing); }
+.column-done { background: var(--done); }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.card-title { font-weight: 500; }
+.card-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.panel { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.panel h3 { margin: 0 0 8px; font-size: 14px; }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.project-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 12px; gap: 16px; flex-wrap: wrap; }
+.project-header h2 { margin: 0; }
+.projects { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+.projects li { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.badge { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #eef2f7; }
+.comment { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.comment.pending { opacity: 0.55; }
+.card-meta button, .card-meta select { white-space: nowrap; }

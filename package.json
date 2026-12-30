@@ -1,0 +1,12 @@
+{
+  "name": "storybook-addon-convex-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "example"],
+  "scripts": {
+    "storybook": "npm run storybook -w example",
+    "build-storybook": "npm run build-storybook -w example",
+    "test": "npm run test -w example",
+    "typecheck": "npm run typecheck -w example"
+  }
+}

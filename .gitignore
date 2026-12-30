@@ -1,0 +1,6 @@
+node_modules
+storybook-static
+*.log
+.vitest-attachments
+__screenshots__
+storybook.lock

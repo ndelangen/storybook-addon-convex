@@ -1,0 +1,137 @@
+# storybook-addon-convex (prototype)
+
+Run your **real Convex backend in memory inside Storybook**. Each story gets its own database,
+seeded from typed rows, and your components talk to it through the real `convex/react` hooks:
+`useQuery`, `usePaginatedQuery`, `useMutation`, optimistic updates and all. Queries are live, so a
+mutation in one component updates every other one, and scheduled functions run.
+
+No mocks of your functions, and no deployment: your `convex/` folder runs on
+[`convex-test`](https://docs.convex.dev/testing/convex-test) in a Web Worker.
+
+![The example board after the "Add task" story ran](docs/add-task.png)
+
+> Status: a working prototype. It is not published to npm.
+
+## Try it
+
+```sh
+npm install
+npm run storybook   # opens http://localhost:6006
+npm test            # runs every story and its play function in headless Chromium
+```
+
+`npm test` needs Playwright's Chromium once: `npx playwright install chromium`.
+
+## The example
+
+`example/` is a small team task board: users, projects with owner, editor and viewer roles,
+tasks with a status, comments, and an activity feed filled by a scheduled function. Its stories
+show what the addon can do:
+
+| Story | What it shows |
+| --- | --- |
+| ProjectList / Signed In, No Projects, Signed Out | Identity per story, through `ctx.auth.getUserIdentity()` |
+| ProjectBoard / Owner | `usePaginatedQuery` with **Load more** |
+| ProjectBoard / Add Task | A real mutation, then the scheduled function's activity entry arriving |
+| ProjectBoard / Rejects Empty Title | A `ConvexError` from the server reaching the form |
+| ProjectBoard / Move Task | One write updating several live queries |
+| ProjectBoard / Live Update From Another User | A play function writing as a different user; the page updates live |
+| ProjectBoard / Viewer, Outsider | Access rules in the real functions |
+| ProjectBoard / Search | The schema's search index |
+| ProjectBoard / Comments | An optimistic update, replaced by the server's row |
+
+## How to use it in your project
+
+**1. Register the addon** in `.storybook/main.ts`:
+
+```ts
+addons: [
+  { name: 'storybook-addon-convex', options: { backend: '.storybook/convex.backend.ts' } },
+],
+```
+
+**2. Describe your backend** in `.storybook/convex.backend.ts`. This file runs inside the worker:
+
+```ts
+import { defineStorybookBackend } from 'storybook-addon-convex/backend';
+import schema from '../convex/schema';
+
+export default defineStorybookBackend({
+  schema,
+  modules: import.meta.glob(['../convex/**/*.ts', '!../convex/**/*.test.ts']),
+  // components: (t) => aggregate.register(t, 'leaderboard'),
+  // env: { SITE_URL: 'https://example.com' },
+  // wrapSeedDb: (ctx) => triggers.wrapDB(ctx),
+});
+```
+
+**3. Give stories a database and a viewer** with `parameters.convex`:
+
+```tsx
+import { ref, seed, storyConvex } from 'storybook-addon-convex';
+import type { DataModel } from '../convex/_generated/dataModel';
+
+export const SignedIn: Story = {
+  args: { projectId: ref('apollo') },            // becomes the seeded project's id
+  parameters: {
+    convex: {
+      database: seed<DataModel>({
+        users: [{ $key: 'ada', name: 'Ada', email: 'ada@example.com', color: '#8250df' }],
+        projects: [{ $key: 'apollo', name: 'Apollo', description: '', ownerId: ref('ada') }],
+      }),
+      identity: { subject: ref('ada'), name: 'Ada' },   // or null for signed out
+      now: '2026-01-01T12:00:00Z',                     // Date.now() inside your functions
+    },
+  },
+  play: async ({ loaded }) => {
+    const convex = storyConvex({ loaded });
+    await convex.mutation(api.tasks.create, { projectId: convex.id('apollo'), title: 'Hi' });
+    await convex.finishScheduledFunctions();
+  },
+};
+```
+
+Rows are typed from your schema. A row with `$key` can be pointed at with `ref('key')` from any
+other row, the story's identity or its args; the addon inserts rows in an order that works.
+
+Your app keeps using `ConvexProvider` and the normal hooks. The addon wraps each story in a
+`ConvexProvider` whose `ConvexReactClient` is real; only its WebSocket is replaced.
+
+## How it works
+
+```
+Story component ── real convex/react hooks
+      │
+ConvexReactClient (unchanged, from convex/react)
+      │  webSocketConstructor: StoryWebSocket
+      ▼
+Web Worker, one per story
+  sync-protocol server  ── answers ModifyQuerySet, Mutation, Action, Authenticate
+      │                     re-runs subscribed queries after every write
+  convex-test           ── your schema, functions and components, in memory
+```
+
+- **The seam.** `ConvexReactClient` takes a `webSocketConstructor` option. The addon passes a
+  fake socket that forwards Convex's sync protocol to the worker. Because the client is the real
+  one, everything built on it works: pagination, optimistic updates, auth state, `useConvex()`.
+- **The server.** `packages/storybook-addon-convex/src/worker.ts` keeps each connection's query
+  set, runs queries through `convex-test`, and after every mutation, action or scheduled function
+  sends one `Transition` with the results that changed. Paginated queries get their end cursor
+  pinned after the first read, as the real server's journal does, so pages stay gapless.
+- **Identity.** The story's identity is sent as an unsigned JWT through the client's normal
+  `setAuth`; the worker reads it and calls `convex-test`'s `withIdentity`.
+- **Async context.** `convex-test` relies on Node's `AsyncLocalStorage`, which browsers don't have.
+  The addon maps it onto Zone.js and lowers every `async` function that runs in the worker
+  (your `convex/` folder, `convex`, `convex-test`, `convex-helpers`, `@convex-dev/*`) so Zone.js can
+  follow it. Add packages your functions import with the `lowerPackages` option.
+- **Determinism.** Each worker has a fixed clock (`now`) and no network: `fetch` rejects.
+
+## Known gaps
+
+- Only Vite builders (Storybook 11, Vite 8) and React.
+- No HTTP actions from the page, no file storage URLs, no Node-runtime (`"use node"`) actions, no crons.
+- Text search matches but is not ranked by relevance (a `convex-test` limit).
+- One worker per story, started fresh each time. The example's 14 stories run in about 4 seconds;
+  pooling workers, as Dune Zone does, would make large Storybooks faster.
+- `convex/_generated` in the example is written by hand, because `npx convex codegen` needs a
+  deployment. Run `npx convex dev` against your own project to regenerate it.

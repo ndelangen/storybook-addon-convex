@@ -1,0 +1,32 @@
+{
+  "name": "example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "test": "vitest run --project=storybook",
+    "typecheck": "tsc --noEmit",
+    "codegen": "convex codegen"
+  },
+  "dependencies": {
+    "convex": "1.52.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@storybook/addon-vitest": "11.1.2",
+    "@storybook/react-vite": "11.1.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitest/browser-playwright": "5.1.2",
+    "convex-test": "0.0.76",
+    "playwright": "1.66.1",
+    "storybook": "11.1.2",
+    "storybook-addon-convex": "*",
+    "typescript": "^6",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
