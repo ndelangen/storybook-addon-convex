@@ -50,6 +50,19 @@ addons: [
 ],
 ```
 
+With CSF Factories (CSF 4), also list the addon in `.storybook/preview.tsx`, which types the
+`convex` parameter. A CSF Factories preview takes its addons' annotations from this list, not the preset:
+
+```tsx
+import { definePreview } from '@storybook/react-vite';
+import { convexAddon } from 'storybook-addon-convex';
+
+export default definePreview({ addons: [convexAddon()] });
+```
+
+The preset in `main.ts` is still needed: it sets up the worker's build. The example uses CSF Factories;
+CSF 3 stories (`Meta` and `StoryObj`) work with the preset alone.
+
 **2. Describe your backend** in `.storybook/convex.backend.ts`. This file runs inside the worker:
 
 ```ts
@@ -71,7 +84,7 @@ export default defineStorybookBackend({
 import { ref, seed, storyConvex } from 'storybook-addon-convex';
 import type { DataModel } from '../convex/_generated/dataModel';
 
-export const SignedIn: Story = {
+export const SignedIn = meta.story({
   args: { projectId: ref('apollo') },            // becomes the seeded project's id
   parameters: {
     convex: {
@@ -88,7 +101,7 @@ export const SignedIn: Story = {
     await convex.mutation(api.tasks.create, { projectId: convex.id('apollo'), title: 'Hi' });
     await convex.finishScheduledFunctions();
   },
-};
+});
 ```
 
 Rows are typed from your schema. A row with `$key` can be pointed at with `ref('key')` from any

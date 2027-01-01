@@ -1,11 +1,12 @@
 {
   "name": "storybook-addon-convex",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run your real Convex backend in memory inside Storybook.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./backend": "./src/backend.ts",
+    "./preview": "./src/preview.tsx",
     "./preset": "./preset.js",
     "./vite": "./vite.js",
     "./package.json": "./package.json"

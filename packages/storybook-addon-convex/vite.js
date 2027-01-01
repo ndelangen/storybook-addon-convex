@@ -85,7 +85,8 @@ export function convexStorybook(options) {
         optimizeDeps: {
           // Prebundled dependencies skip the transform above and keep native `await`.
           exclude: ['convex', 'convex/browser', 'convex/react', 'convex/server', 'convex/values', 'convex-test', 'storybook-addon-convex'],
-          include: ['zone.js'],
+          // The CSF Factories entry imports Storybook's csf helpers from inside the excluded addon, so they are prebundled up front.
+          include: ['zone.js', 'storybook/internal/csf'],
         },
         worker: {
           format: 'es',

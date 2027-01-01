@@ -15,3 +15,5 @@ export function storyConvex(context: { loaded: Record<string, unknown> }): Story
   }
   return backend;
 }
+export { default as convexAddon } from './addon';
+export type { ConvexTypes } from './addon';
