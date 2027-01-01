@@ -32,6 +32,17 @@ Object.defineProperty(globalThis, 'fetch', {
   value: () => Promise.reject(new Error('Storybook Convex workers cannot reach the network. Stub this call in the story.')),
 });
 
+/** Functions can't start workers of their own, as they can't on a deployment. */
+Object.defineProperty(globalThis, 'Worker', {
+  configurable: true,
+  writable: true,
+  value: class StoryWorkerCannotStartWorkers {
+    constructor() {
+      throw new Error('Storybook Convex workers cannot start other workers.');
+    }
+  },
+});
+
 // The deployment URLs a real backend always sets. Convex Auth checks token issuers against the
 // cloud URL, and convex-test signs `ctx.auth.signJwt` tokens with it. A story's `env` can override them.
 const DEPLOYMENT_ENV: Record<string, string> = {

@@ -41,6 +41,14 @@ with [Convex Auth](https://labs.convex.dev/auth), keeps comment counts with
 | ProjectBoard / Viewer, Outsider | Access rules in the real functions |
 | ProjectBoard / Search | The schema's search index |
 | ProjectBoard / Comments | An optimistic update, replaced by the server's row; a trigger keeps the task's comment count |
+| DeploymentInfo / Live, Story Environment | `process.env` from the backend's `env`, and a story's own `env` on top |
+| DeploymentInfo / An Hour Later | `elapsed`: rows written at `now`, the story opening an hour later |
+| DeploymentInfo / Loading, Changed Answer | Query modes: a query that never answers, and one whose answer a story changes |
+| DeploymentInfo / No Database | `inert: true`: a component that needs Convex, in a story without a database |
+| DeploymentInfo / Reset In Place, Reset From Decorator | Resetting the database while the page stays open, from a play function or from React with `useStoryConvex()` |
+| DeploymentInfo / Http Action | `fetch` calling a route of `convex/http.ts` |
+| DeploymentInfo / No Internet | Functions can't reach the network |
+| DeploymentInfo / Patches And Text | Seed patches and `refText` |
 
 ## How to use it in your project
 
@@ -77,10 +85,13 @@ export default defineStorybookBackend({
   // components: (t) => aggregate.register(t, 'leaderboard'),
   // env: { SITE_URL: 'https://example.com' },
   // wrapSeedDb: triggers.wrapDB,
+  // insertSeedRow: async (ctx, row) => ...,
+  // queryModes: { loading: () => NEVER_ANSWER },
 });
 ```
 
-See [Components, triggers and Convex Auth](#components-triggers-and-convex-auth) for those options.
+See [Components, triggers and Convex Auth](#components-triggers-and-convex-auth) and
+[Per-story settings](#per-story-settings) for those options.
 
 **3. Give stories a database and a viewer** with `parameters.convex`:
 
@@ -158,6 +169,45 @@ your app uses another auth provider, pass an identity directly:
 `{ subject: ref('ada'), name: 'Ada' }`. The worker sets `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` to
 local addresses; a story's `env` can override them.
 
+## Per-story settings
+
+Everything in `parameters.convex`, and what a play function can do with the backend:
+
+| Setting | What it does |
+| --- | --- |
+| `database` | The story's rows, from `seed()` or as a list of documents |
+| `identity` | The viewer: `convexAuthUser(ref('ada'))`, `{ subject, name, ... }`, or `null` for signed out |
+| `now` | `Date.now()` when the rows are written (default `2026-01-01T12:00:00Z`) |
+| `elapsed` | Milliseconds between writing the rows and opening the story, for data that has aged |
+| `env` | `process.env` additions, on top of the backend's `env` |
+| `queryMode` | One of the backend's `queryModes` |
+| `inert` | No database at all: queries stay loading and writes fail with a clear message |
+| `disable` | No Convex for this story |
+
+`parameters.convex` can also be a function of the story context, which returns these settings. Use
+it to map an older story format of your own onto the addon's.
+
+**Seeding.** `ref('key')` stands for the id of the row with that `$key`, and `refText('key', 'user
+__seed_ref__')` for a text with that id in it. A row's `$patch` is written once every row exists, so
+two rows can point at each other. A database given as documents can also hold a patch on its own:
+`{ table, key, patch }` changes a row that is already there. If your app always writes a table's rows
+through a helper, `insertSeedRow(ctx, row)` in the backend can insert them the same way, and name the
+related rows it made (`{ id, keys: { 'house:family': familyId } }`) for other rows and patches to use.
+
+**Query modes.** A backend's `queryModes` decide how the page hears its queries. Each gets the query's
+path, args and viewer, and returns `request.run()` to answer as usual, another value to stand in, or
+`NEVER_ANSWER` to keep it loading. Use them for loading states, or for a state the data rarely holds
+still in.
+
+**In a play function**, `storyConvex(context)` returns the story's backend:
+
+- `query`, `mutation`, `action`: call a function as the viewer, or as `{ identity }`.
+- `reset(database?)`: put the story's rows back, or others, while the page stays open.
+- `fetch(path, init)`: call an HTTP action from `convex/http.ts`.
+- `finishScheduledFunctions()`, `tables()`, `id(key)`, `resolveArgs(args)`, `.client`.
+
+From React inside the story (a decorator, say), `useStoryConvex()` returns the same object.
+
 ## How it works
 
 ```
@@ -183,17 +233,19 @@ Web Worker, one per story
   the worker reads it and calls `convex-test`'s `withIdentity`. A `convexAuthUser` identity first
   gets a real session from the Convex Auth component, whose id becomes the subject.
 - **Workers.** Workers are pooled: when a story ends, its worker goes back to the pool, and the next
-  story resets it (a fresh `convex-test` world, then its own seed). The example's 14 stories use two.
+  story resets it (a fresh `convex-test` world, then its own seed). The example's stories share two.
 - **Async context.** `convex-test` relies on Node's `AsyncLocalStorage`, which browsers don't have.
   The addon maps it onto Zone.js and lowers every `async` function that runs in the worker
   (your `convex/` folder, `convex`, `convex-test`, `convex-helpers`, `@convex-dev/*`) so Zone.js can
-  follow it. Add packages your functions import with the `lowerPackages` option.
-- **Determinism.** Each worker has a fixed clock (`now`) and no network: `fetch` rejects.
+  follow it. Add packages your functions import with the `lowerPackages` option, and folders outside
+  `convex/` with `lowerPaths`. `workerPlugins` adds Vite plugins to the worker's build.
+- **Determinism.** Each worker has a fixed clock (`now`) and no network: `fetch` rejects, and functions
+  can't start workers of their own.
 
 ## Known gaps
 
 - Only Vite builders (Storybook 11, Vite 8) and React.
-- No HTTP actions from the page, no file storage URLs, no Node-runtime (`"use node"`) actions, no crons.
+- HTTP actions only through `storyConvex(context).fetch`, not from the page's own `fetch`. No file storage URLs, no Node-runtime (`"use node"`) actions, no crons.
 - Text search matches but is not ranked by relevance (a `convex-test` limit).
 - `convex/_generated` in the example is written by hand, because `npx convex codegen` needs a
   deployment. Run `npx convex dev` against your own project to regenerate it.

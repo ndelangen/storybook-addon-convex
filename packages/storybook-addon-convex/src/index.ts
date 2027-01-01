@@ -1,10 +1,11 @@
-export { StoryBackend, storyToken, DEFAULT_STORY_NOW, clearWorkerPool } from './client';
+export { StoryBackend, storyToken, DEFAULT_STORY_NOW, clearWorkerPool, inertClient } from './client';
 export type { CallOptions, StoryBackendOptions } from './client';
-export type { ConvexParameters } from './preview';
-export type { ConvexAuthSubject, StoryIdentity } from './messages';
-export { ref, seed } from './seed';
+export type { ConvexParameters, ConvexStoryOptions } from './preview';
+export type { ConvexAuthSubject, StoryIdentity, StorySubject } from './messages';
+export { ref, refText, seed, SEED_REF_TOKEN } from './seed';
 export { convexAuthUser } from './convexAuth';
-export type { ConvexStoryDatabase, SeedRef, SeedTables } from './seed';
+export type { ConvexStoryDatabase, SeedDocument, SeedRef, SeedRow, SeedTables } from './seed';
+export { useStoryConvex } from './context';
 
 import type { StoryBackend } from './client';
 
@@ -12,7 +13,7 @@ import type { StoryBackend } from './client';
 export function storyConvex(context: { loaded: Record<string, unknown> }): StoryBackend {
   const backend = context.loaded.convex as StoryBackend | undefined;
   if (!backend) {
-    throw new Error('This story has no Convex backend. Give it `parameters.convex`.');
+    throw new Error('This story has no Convex backend. Give it `parameters.convex` with a database.');
   }
   return backend;
 }

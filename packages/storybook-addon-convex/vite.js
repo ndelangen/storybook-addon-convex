@@ -28,7 +28,7 @@ const DEFAULT_WORKER_PACKAGES = ['convex', 'convex-test', 'convex-helpers', '@co
  * components' test helpers ship as TypeScript with `import.meta.glob`, which only Vite's own
  * transform expands.
  */
-function workerDependencies(root, packageNames) {
+function workerDependencies(root) {
   let manifest;
   try {
     manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
@@ -37,7 +37,9 @@ function workerDependencies(root, packageNames) {
   }
   const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
   return names.filter(
-    (name) => !['convex', 'convex-test'].includes(name) && packageNames.some((p) => (p.endsWith('/') ? name.startsWith(p) : name === p))
+    (name) =>
+      !['convex', 'convex-test'].includes(name) &&
+      DEFAULT_WORKER_PACKAGES.some((p) => (p.endsWith('/') ? name.startsWith(p) : name === p))
   );
 }
 
@@ -50,15 +52,21 @@ function packagePathFragment(name) {
  *   backend: string,
  *   functionsDir?: string,
  *   lowerPackages?: string[],
+ *   lowerPaths?: string[],
+ *   workerPlugins?: () => import('vite').PluginOption[],
  *   root?: string,
  * }} options
  * `backend`: the file that calls `defineStorybookBackend`, relative to `root`.
  * `functionsDir`: the Convex functions folder (default `convex` next to `root`).
+ * `lowerPackages`: more packages your functions import, whose async functions must be lowered.
+ * `lowerPaths`: more folders of your own that your functions import from, relative to `root`.
+ * `workerPlugins`: more Vite plugins for the worker's build.
  */
 export function convexStorybook(options) {
   const root = options.root ?? process.cwd();
   const backend = isAbsolute(options.backend) ? options.backend : resolve(root, options.backend);
   const functionsDir = resolve(root, options.functionsDir ?? 'convex');
+  const lowerPaths = (options.lowerPaths ?? []).map((path) => resolve(root, path));
   const addonSource = resolve(here, 'src');
   const packageNames = [...DEFAULT_WORKER_PACKAGES, ...(options.lowerPackages ?? [])];
   const packages = packageNames.map(packagePathFragment);
@@ -66,6 +74,7 @@ export function convexStorybook(options) {
   const runsInWorker = (file) =>
     file === backend ||
     file.startsWith(functionsDir + sep) ||
+    lowerPaths.some((path) => file.startsWith(path + sep)) ||
     file.startsWith(addonSource + sep + 'worker') ||
     packages.some((fragment) => file.includes(fragment));
 
@@ -156,14 +165,17 @@ export function convexStorybook(options) {
             'convex/values',
             'convex-test',
             'storybook-addon-convex',
-            ...workerDependencies(root, packageNames),
+            // Aliased to the addon's own file; from an installed addon that file sits in node_modules,
+            // where Vite would otherwise prebundle it as a dependency, halfway through a run.
+            'node:async_hooks',
+            ...workerDependencies(root),
           ],
           // The CSF Factories entry imports Storybook's csf helpers from inside the excluded addon, so they are prebundled up front.
           include: ['zone.js', 'storybook/internal/csf'],
         },
         worker: {
           format: 'es',
-          plugins: () => [backendModule, packageTests, workerEnv, lowerAsync],
+          plugins: () => [backendModule, packageTests, workerEnv, lowerAsync, ...(options.workerPlugins?.() ?? [])],
         },
       };
     },
