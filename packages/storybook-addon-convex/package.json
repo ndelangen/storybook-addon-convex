@@ -1,6 +1,6 @@
 {
   "name": "storybook-addon-convex",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run your real Convex backend in memory inside Storybook.",
   "type": "module",
   "exports": {
@@ -14,7 +14,9 @@
     "src",
     "preset.js",
     "vite.js",
-    "async-hooks.js"
+    "async-hooks.js",
+    "LICENSE",
+    "README.md"
   ],
   "peerDependencies": {
     "convex": "^1.52.0",
@@ -32,5 +34,23 @@
     "type": "git",
     "url": "git+https://github.com/ndelangen/storybook-addon-convex.git",
     "directory": "packages/storybook-addon-convex"
+  },
+  "scripts": {
+    "prepack": "cp ../../LICENSE ../../README.md ."
+  },
+  "keywords": [
+    "storybook",
+    "storybook-addon",
+    "convex",
+    "testing",
+    "mock"
+  ],
+  "homepage": "https://github.com/ndelangen/storybook-addon-convex#readme",
+  "bugs": {
+    "url": "https://github.com/ndelangen/storybook-addon-convex/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

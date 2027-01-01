@@ -1,0 +1,38 @@
+name: Release
+# Publishes packages/storybook-addon-convex to npm when a version tag is pushed (git tag v0.1.0 && git push --tags).
+# It uses npm trusted publishing: GitHub proves who is publishing, so there is no npm token to keep secret.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest
+      - run: npm ci
+      - name: The tag matches the package version
+        run: |
+          version=$(node -p "require('./packages/storybook-addon-convex/package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - run: npx playwright install --with-deps chromium
+        working-directory: example
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish
+        working-directory: packages/storybook-addon-convex
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          npm publish --provenance --access public --tag "$tag"

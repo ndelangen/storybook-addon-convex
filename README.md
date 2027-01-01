@@ -139,3 +139,13 @@ Web Worker, one per story
 ## License
 
 [Apache-2.0](LICENSE). The backend runs on [convex-test](https://github.com/get-convex/convex-test), also Apache-2.0.
+
+## Releasing
+
+Bump `version` in `packages/storybook-addon-convex/package.json`, commit, then tag and push:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The Release workflow runs the checks and publishes to npm with provenance through npm trusted publishing, so no npm token is stored anywhere. A version with a pre-release part (such as `0.2.0-beta.1`) is published under the `next` tag.
