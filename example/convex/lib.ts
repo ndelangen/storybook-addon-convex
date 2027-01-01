@@ -1,14 +1,11 @@
+import { getAuthUserId } from '@convex-dev/auth/server';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 
-/** The signed-in user. Their identity's `subject` is their `users` id, as with Convex Auth. */
+/** The signed-in user, found through their Convex Auth session. */
 export async function getViewer(ctx: QueryCtx): Promise<Doc<'users'> | null> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) {
-    return null;
-  }
-  const userId = ctx.db.normalizeId('users', identity.subject);
+  const userId = await getAuthUserId(ctx);
   return userId ? await ctx.db.get('users', userId) : null;
 }
 

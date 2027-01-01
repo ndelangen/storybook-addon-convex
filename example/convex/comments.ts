@@ -1,5 +1,6 @@
 import { ConvexError, v } from 'convex/values';
-import { mutation, query } from './_generated/server';
+import { query } from './_generated/server';
+import { mutation } from './functions';
 import { ANY_MEMBER, requireMember } from './lib';
 
 export const list = query({
@@ -31,7 +32,7 @@ export const list = query({
   },
 });
 
-/** Any member may comment, viewers included. */
+/** Any member may comment, viewers included. The task's comment count follows by trigger. */
 export const add = mutation({
   args: { taskId: v.id('tasks'), body: v.string() },
   returns: v.id('comments'),
@@ -45,7 +46,6 @@ export const add = mutation({
       throw new ConvexError({ code: 'invalid', message: 'Write something first.' });
     }
     const commentId = await ctx.db.insert('comments', { taskId, authorId: viewer._id, body: body.trim() });
-    await ctx.db.patch('tasks', taskId, { commentCount: task.commentCount + 1 });
     return commentId;
   },
 });

@@ -4,7 +4,7 @@
 import { setEnv, setStoryNow } from './worker-globals';
 
 import { convexTest } from 'convex-test';
-import { makeFunctionReference } from 'convex/server';
+import { componentsGeneric, makeFunctionReference } from 'convex/server';
 import type { GenericMutationCtx } from 'convex/server';
 import { Base64, convexToJson, jsonToConvex } from 'convex/values';
 import type { JSONValue, Value } from 'convex/values';
@@ -12,6 +12,7 @@ import type { JSONValue, Value } from 'convex/values';
 import backendModule from 'virtual:storybook-addon-convex/backend';
 
 import type { StorybookBackend } from './backend';
+import { isConvexAuthSubject } from './messages';
 import type { CallKind, PageToWorker, StoryIdentity, WorkerToPage } from './messages';
 import { insertionOrder, isSeedRef, resolveRefs } from './seed';
 import type { SeedDocument } from './seed';
@@ -38,6 +39,7 @@ async function reset(documents: SeedDocument[], now: number) {
   }
   world = createWorld();
   ids = new Map();
+  convexAuthSessions = new Map();
   ts = 1;
   const ordered = insertionOrder(documents);
   await world.run(async (rawCtx) => {
@@ -54,17 +56,64 @@ async function reset(documents: SeedDocument[], now: number) {
 
 /* ---------- Identity ---------- */
 
-function resolveIdentity(identity: StoryIdentity | null) {
+/** Convex Auth sessions made for this story's viewers, by user id. */
+let convexAuthSessions = new Map<string, Promise<string>>();
+
+/**
+ * Signs a user in the way Convex Auth does after a sign-in method has checked them: the core
+ * component opens a session and signs an access token. Its subject, the session id, is what
+ * `getAuthUserId` looks up.
+ */
+function convexAuthSession(userId: string): Promise<string> {
+  let session = convexAuthSessions.get(userId);
+  if (!session) {
+    const component = (componentsGeneric() as any)[backend.convexAuthComponent ?? 'auth'];
+    session = world
+      .run(async (ctx) => {
+        const day = 60 * 60 * 24;
+        const tokens = await ctx.runMutation(component.public._internal_dangerous_signIn, {
+          claims: { method: 'storybook', profile: {} },
+          componentPath: 'storybook',
+          userId,
+          accessTokenTtlSeconds: 60 * 60,
+          refreshInactivityTimeoutSeconds: 30 * day,
+          sessionMaxLifetimeSeconds: 30 * day,
+        });
+        return JSON.parse(atob(tokens.accessToken.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))).sub as string;
+      })
+      .catch((error: unknown) => {
+        throw new Error(
+          `Could not sign the story in through Convex Auth. Register its component in defineStorybookBackend: components: (t) => registerCore(t). (${describeError(error).message})`
+        );
+      });
+    convexAuthSessions.set(userId, session);
+  }
+  return session;
+}
+
+async function resolveIdentity(identity: StoryIdentity | null) {
   if (!identity) {
     return null;
   }
-  const subject = isSeedRef(identity.subject) ? (resolveRefs(identity.subject, ids) as string) : identity.subject;
-  return { ...identity, subject };
+  const { subject } = identity;
+  if (isConvexAuthSubject(subject)) {
+    const user = subject.$convexAuthUser;
+    const userId = isSeedRef(user) ? (resolveRefs(user, ids) as string) : user;
+    return { ...identity, subject: await convexAuthSession(userId) };
+  }
+  return { ...identity, subject: isSeedRef(subject) ? (resolveRefs(subject, ids) as string) : subject };
 }
 
-function asViewer(identity: StoryIdentity | null) {
-  const resolved = resolveIdentity(identity);
+async function asViewer(identity: StoryIdentity | null) {
+  const resolved = await resolveIdentity(identity);
   return resolved ? world.withIdentity(resolved as any) : world;
+}
+
+function decodeSubject(sub: string): StoryIdentity['subject'] {
+  if (sub.startsWith('$convexAuthUser:')) {
+    return { $convexAuthUser: decodeSubject(sub.slice('$convexAuthUser:'.length)) as string | { $seedRef: string } };
+  }
+  return sub.startsWith('$seedRef:') ? { $seedRef: sub.slice('$seedRef:'.length) } : sub;
 }
 
 /** The page's client sends a JWT; the addon's tokens are unsigned and carry the story's identity. */
@@ -75,8 +124,7 @@ function identityFromToken(token: string): StoryIdentity {
   }
   const json = JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')));
   const { sub, iss, iat: _iat, exp: _exp, aud: _aud, ...claims } = json;
-  const subject = typeof sub === 'string' && sub.startsWith('$seedRef:') ? { $seedRef: sub.slice(9) } : sub;
-  return { ...claims, subject, issuer: iss };
+  return { ...claims, subject: decodeSubject(sub), issuer: iss };
 }
 
 /* ---------- Calling functions ---------- */
@@ -98,7 +146,7 @@ async function run(kind: CallKind, udfPath: string, args: Value, identity: Story
   if (fromClient) {
     await assertPublic(udfPath);
   }
-  const accessor = asViewer(identity);
+  const accessor = await asViewer(identity);
   const reference = makeFunctionReference<any>(udfPath);
   if (kind === 'query') {
     return await accessor.query(reference, args as any);
@@ -249,7 +297,7 @@ async function handleClientMessage(connection: Connection, message: any) {
     case 'Authenticate': {
       try {
         connection.identity = message.tokenType === 'User' ? identityFromToken(message.value) : null;
-        resolveIdentity(connection.identity);
+        await resolveIdentity(connection.identity);
       } catch (error) {
         send(connection, {
           type: 'AuthError',

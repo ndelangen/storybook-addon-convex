@@ -10,6 +10,7 @@
 
 
 import type * as activity from "../activity.js";
+import type * as functions from "../functions.js";
 import type * as comments from "../comments.js";
 import type * as lib from "../lib.js";
 import type * as projects from "../projects.js";
@@ -21,10 +22,11 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
-import { anyApi } from "convex/server";
+import { anyApi, componentsGeneric } from "convex/server";
 
 const fullApi: ApiFromModules<{
   activity: typeof activity;
+  functions: typeof functions;
   comments: typeof comments;
   lib: typeof lib;
   projects: typeof projects;
@@ -47,3 +49,8 @@ export const internal: FilterApi<
   typeof fullApi,
   FunctionReference<"query" | "mutation" | "action", "internal">
 > = anyApi as unknown as typeof internal;
+
+export const components = componentsGeneric() as unknown as {
+  auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
+  taskCounts: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"taskCounts">;
+};

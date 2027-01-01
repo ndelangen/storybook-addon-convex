@@ -1,4 +1,4 @@
-import { ref, storyConvex } from 'storybook-addon-convex';
+import { convexAuthUser, ref, storyConvex } from 'storybook-addon-convex';
 import { expect, waitFor, within } from 'storybook/test';
 
 import preview from '../.storybook/preview';
@@ -13,7 +13,7 @@ const meta = preview.meta({
     layout: 'fullscreen',
     convex: {
       database: teamDatabase(),
-      identity: { subject: ref('ada'), name: 'Ada Lovelace' },
+      identity: convexAuthUser(ref('ada'), { name: 'Ada Lovelace' }),
     },
   },
   // `ref('apollo')` becomes the id the seeded project got.
@@ -25,6 +25,8 @@ const meta = preview.meta({
 export const Owner = meta.story({
   play: async ({ canvas, userEvent }) => {
     const todo = within(await canvas.findByRole('region', { name: 'To do' }));
+    // The heading's count comes from the `taskCounts` aggregate component, which the seed filled through the triggers.
+    await waitFor(() => expect(todo.getByRole('heading')).toHaveTextContent('To do 7'));
     await expect(await todo.findAllByRole('article')).toHaveLength(5);
     await userEvent.click(todo.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(todo.getAllByRole('article')).toHaveLength(7));
@@ -39,6 +41,7 @@ export const AddTask = meta.story({
     await userEvent.click(canvas.getByRole('button', { name: 'Add' }));
     const todo = within(canvas.getByRole('region', { name: 'To do' }));
     await expect(await todo.findByRole('article', { name: 'Fuel the rocket' })).toBeVisible();
+    await waitFor(() => expect(todo.getByRole('heading')).toHaveTextContent('To do 8'));
     const activity = within(canvas.getByRole('complementary', { name: 'Activity' }));
     await expect(await activity.findByText('added “Fuel the rocket”')).toBeVisible();
   },
@@ -58,6 +61,7 @@ export const MoveTask = meta.story({
     await userEvent.selectOptions(await canvas.findByLabelText('Status of Test the guidance computer'), 'done');
     const done = within(canvas.getByRole('region', { name: 'Done' }));
     await expect(await done.findByRole('article', { name: 'Test the guidance computer' })).toBeVisible();
+    await waitFor(() => expect(done.getByRole('heading')).toHaveTextContent('Done 3'));
   },
 });
 
@@ -69,7 +73,7 @@ export const LiveUpdateFromAnotherUser = meta.story({
     await convex.mutation(
       api.tasks.create,
       { projectId: convex.id<'projects'>('apollo'), title: 'Grace’s new task' },
-      { identity: { subject: ref('grace') } }
+      { identity: convexAuthUser(ref('grace')) }
     );
     await expect(await canvas.findByRole('article', { name: 'Grace’s new task' })).toBeVisible();
     await convex.finishScheduledFunctions();
@@ -79,7 +83,7 @@ export const LiveUpdateFromAnotherUser = meta.story({
 
 /** Linus can look but not change anything. */
 export const Viewer = meta.story({
-  parameters: { convex: { database: teamDatabase(), identity: { subject: ref('linus') } } },
+  parameters: { convex: { database: teamDatabase(), identity: convexAuthUser(ref('linus')) } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('Read only')).toBeVisible();
     await expect(canvas.queryByLabelText('New task')).toBeNull();
@@ -89,7 +93,7 @@ export const Viewer = meta.story({
 
 /** Margaret is not in the project, so the query refuses and the board says why. */
 export const Outsider = meta.story({
-  parameters: { convex: { database: teamDatabase(), identity: { subject: ref('margaret') } } },
+  parameters: { convex: { database: teamDatabase(), identity: convexAuthUser(ref('margaret')) } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('alert')).toHaveTextContent('You cannot do that in this project.');
   },
@@ -97,7 +101,7 @@ export const Outsider = meta.story({
 
 /** A project with no tasks yet. */
 export const Empty = meta.story({
-  parameters: { convex: { database: teamDatabase({ tasks: [], comments: [], activity: [] }), identity: { subject: ref('ada') } } },
+  parameters: { convex: { database: teamDatabase({ tasks: [], comments: [], activity: [] }), identity: convexAuthUser(ref('ada')) } },
   play: async ({ canvas }) => {
     await waitFor(() => expect(canvas.getAllByText('Nothing here.')).toHaveLength(3));
     await expect(await canvas.findByText('No activity yet.')).toBeVisible();
@@ -116,7 +120,10 @@ export const Search = meta.story({
   },
 });
 
-/** Comments open under the board; a new one shows at once through an optimistic update. */
+/**
+ * Comments open under the board; a new one shows at once through an optimistic update. The count on
+ * the card follows from a trigger on the comments table.
+ */
 export const Comments = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Comments on Test the guidance computer' }));

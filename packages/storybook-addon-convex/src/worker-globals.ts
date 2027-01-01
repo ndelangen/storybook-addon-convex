@@ -32,12 +32,20 @@ Object.defineProperty(globalThis, 'fetch', {
   value: () => Promise.reject(new Error('Storybook Convex workers cannot reach the network. Stub this call in the story.')),
 });
 
-const env: Record<string, string> = {};
-Object.assign(globalThis, { global: globalThis, process: { env } });
+// The deployment URLs a real backend always sets. Convex Auth checks token issuers against the
+// cloud URL, and convex-test signs `ctx.auth.signJwt` tokens with it. A story's `env` can override them.
+const DEPLOYMENT_ENV: Record<string, string> = {
+  CONVEX_CLOUD_URL: 'http://127.0.0.1:3210',
+  CONVEX_SITE_URL: 'http://127.0.0.1:3211',
+};
+const env: Record<string, string> = { ...DEPLOYMENT_ENV };
+// Vite's production build replaces `process.env` with `{}`, so the addon's Vite plugin points worker
+// code at this name instead.
+Object.assign(globalThis, { global: globalThis, process: { env }, __STORYBOOK_CONVEX_ENV__: env });
 
 export function setEnv(values: Record<string, string>) {
   for (const key of Object.keys(env)) {
     delete env[key];
   }
-  Object.assign(env, values);
+  Object.assign(env, DEPLOYMENT_ENV, values);
 }

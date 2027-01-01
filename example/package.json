@@ -10,7 +10,10 @@
     "codegen": "convex codegen"
   },
   "dependencies": {
+    "@convex-dev/aggregate": "^0.4.2",
+    "@convex-dev/auth": "^2.1.0",
     "convex": "1.52.0",
+    "convex-helpers": "^0.1.140",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -1,4 +1,4 @@
-import { ref } from 'storybook-addon-convex';
+import { convexAuthUser, ref } from 'storybook-addon-convex';
 import { expect } from 'storybook/test';
 
 import preview from '../.storybook/preview';
@@ -10,7 +10,7 @@ const meta = preview.meta({
   parameters: {
     convex: {
       database: teamDatabase(),
-      identity: { subject: ref('ada'), name: 'Ada Lovelace' },
+      identity: convexAuthUser(ref('ada'), { name: 'Ada Lovelace' }),
     },
   },
 });
@@ -26,13 +26,13 @@ export const SignedIn = meta.story({
 
 /** Margaret has an account but nobody has added her to a project. */
 export const NoProjects = meta.story({
-  parameters: { convex: { database: teamDatabase(), identity: { subject: ref('margaret') } } },
+  parameters: { convex: { database: teamDatabase(), identity: convexAuthUser(ref('margaret')) } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/not in any project yet/)).toBeVisible();
   },
 });
 
-/** No identity: `ctx.auth.getUserIdentity()` returns null. */
+/** Signed out: `getAuthUserId(ctx)` returns null. */
 export const SignedOut = meta.story({
   parameters: { convex: { database: teamDatabase(), identity: null } },
   play: async ({ canvas }) => {
@@ -45,7 +45,7 @@ export const BrandNewAccount = meta.story({
   parameters: {
     convex: {
       database: teamDatabase({ users: team.users!.filter((user) => user.$key === 'ada'), projects: [], members: [], tasks: [], comments: [], activity: [] }),
-      identity: { subject: ref('ada') },
+      identity: convexAuthUser(ref('ada')),
     },
   },
   play: async ({ canvas }) => {

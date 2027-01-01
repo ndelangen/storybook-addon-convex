@@ -47,13 +47,14 @@ const tasks: Tables['tasks'] = [
     assigneeId: index % 2 === 0 ? ref('grace') : undefined,
     commentCount: 0,
   })),
-  { $key: 'guidance', projectId: ref('apollo'), title: 'Test the guidance computer', status: 'doing', createdBy: ref('ada'), assigneeId: ref('ada'), commentCount: 2 },
+  { $key: 'guidance', projectId: ref('apollo'), title: 'Test the guidance computer', status: 'doing', createdBy: ref('ada'), assigneeId: ref('ada'), commentCount: 0 },
   { projectId: ref('apollo'), title: 'Update the launch timeline', status: 'doing', createdBy: ref('grace'), assigneeId: ref('grace'), commentCount: 0 },
   { projectId: ref('apollo'), title: 'Order spare O-rings', status: 'done', createdBy: ref('ada'), commentCount: 0 },
   { projectId: ref('apollo'), title: 'Sign the range safety plan', status: 'done', createdBy: ref('ada'), assigneeId: ref('ada'), commentCount: 0 },
   { projectId: ref('website'), title: 'Draft the launch blog post', status: 'todo', createdBy: ref('grace'), commentCount: 0 },
 ];
 
+// Seeds run through the app's triggers, so the guidance task's `commentCount` becomes 2 from these.
 const comments: Tables['comments'] = [
   { taskId: ref('guidance'), authorId: ref('grace'), body: 'The rope memory arrived this morning.' },
   { taskId: ref('guidance'), authorId: ref('ada'), body: 'Great, I will run the full test on Friday.' },
