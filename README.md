@@ -225,7 +225,7 @@ Web Worker, one per story
 - **The seam.** `ConvexReactClient` takes a `webSocketConstructor` option. The addon passes a
   fake socket that forwards Convex's sync protocol to the worker. Because the client is the real
   one, everything built on it works: pagination, optimistic updates, auth state, `useConvex()`.
-- **The server.** `packages/storybook-addon-convex/src/worker.ts` keeps each connection's query
+- **The server.** `packages/storybook-addon-convex/src/convexStory.worker.ts` keeps each connection's query
   set, runs queries through `convex-test`, and after every mutation, action or scheduled function
   sends one `Transition` with the results that changed. Paginated queries get their end cursor
   pinned after the first read, as the real server's journal does, so pages stay gapless.
@@ -239,6 +239,9 @@ Web Worker, one per story
   (your `convex/` folder, `convex`, `convex-test`, `convex-helpers`, `@convex-dev/*`) so Zone.js can
   follow it. Add packages your functions import with the `lowerPackages` option, and folders outside
   `convex/` with `lowerPaths`. `workerPlugins` adds Vite plugins to the worker's build.
+- **Publishing.** A built Storybook has the worker as `assets/convexStory.worker-<hash>.js`, so a host
+  can give it a strict Content-Security-Policy of its own, such as
+  `default-src 'none'; connect-src 'none'; script-src 'self'; worker-src 'none'`.
 - **Determinism.** Each worker has a fixed clock (`now`) and no network: `fetch` rejects, and functions
   can't start workers of their own.
 

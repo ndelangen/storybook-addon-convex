@@ -76,6 +76,7 @@ export function convexStorybook(options) {
     file.startsWith(functionsDir + sep) ||
     lowerPaths.some((path) => file.startsWith(path + sep)) ||
     file.startsWith(addonSource + sep + 'worker') ||
+    file.startsWith(addonSource + sep + 'convexStory.worker') ||
     packages.some((fragment) => file.includes(fragment));
 
   /** @type {import('vite').Plugin} */

@@ -67,7 +67,7 @@ function takeWorker(): PooledWorker {
     reused.worker.terminate();
   }
   const pooled: PooledWorker = {
-    worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'convex-story' }),
+    worker: new Worker(new URL('./convexStory.worker.ts', import.meta.url), { type: 'module', name: 'convex-story' }),
     owner: null,
     broken: false,
   };
