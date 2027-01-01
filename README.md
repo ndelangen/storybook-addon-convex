@@ -135,3 +135,7 @@ Web Worker, one per story
   pooling workers, as Dune Zone does, would make large Storybooks faster.
 - `convex/_generated` in the example is written by hand, because `npx convex codegen` needs a
   deployment. Run `npx convex dev` against your own project to regenerate it.
+
+## License
+
+[Apache-2.0](LICENSE). The backend runs on [convex-test](https://github.com/get-convex/convex-test), also Apache-2.0.

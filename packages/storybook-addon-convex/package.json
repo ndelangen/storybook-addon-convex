@@ -26,5 +26,11 @@
   "dependencies": {
     "@oxc-project/runtime": "^0.165.1",
     "zone.js": "^0.16.4"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ndelangen/storybook-addon-convex.git",
+    "directory": "packages/storybook-addon-convex"
   }
 }
