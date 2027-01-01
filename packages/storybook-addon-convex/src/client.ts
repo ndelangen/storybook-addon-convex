@@ -5,6 +5,7 @@ import type { FunctionArgs, FunctionReference, FunctionReturnType } from 'convex
 import { ConvexError, convexToJson, jsonToConvex } from 'convex/values';
 import type { JSONValue, Value } from 'convex/values';
 
+import { isConvexAuthSubject } from './messages';
 import type { CallKind, PageToWorker, StoryIdentity, WorkerToPage } from './messages';
 import { isSeedRef } from './seed';
 import type { ConvexStoryDatabase } from './seed';
@@ -25,13 +26,20 @@ function base64Url(text: string) {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
+function encodeSubject(subject: StoryIdentity['subject']): string {
+  if (isConvexAuthSubject(subject)) {
+    return `$convexAuthUser:${encodeSubject(subject.$convexAuthUser)}`;
+  }
+  return isSeedRef(subject) ? `$seedRef:${subject.$seedRef}` : subject;
+}
+
 /** An unsigned JWT for the story's identity. The worker reads it; nothing else ever checks it. */
 export function storyToken(identity: StoryIdentity): string {
   const { subject, issuer, ...claims } = identity;
   const nowSeconds = Math.floor(Date.now() / 1000);
   const payload = {
     ...claims,
-    sub: isSeedRef(subject) ? `$seedRef:${subject.$seedRef}` : subject,
+    sub: encodeSubject(subject),
     iss: issuer ?? 'https://storybook.invalid',
     iat: nowSeconds,
     exp: nowSeconds + 60 * 60 * 24,
@@ -40,6 +48,50 @@ export function storyToken(identity: StoryIdentity): string {
 }
 
 let nextConnection = 1;
+
+/**
+ * Story workers are kept between stories: starting one loads convex-test and every function module,
+ * which costs far more than reseeding. A story takes an idle worker, resets its database, and gives
+ * it back when it ends. A worker that failed is never reused.
+ */
+type PooledWorker = { worker: Worker; owner: StoryBackend | null; broken: boolean };
+const idleWorkers: PooledWorker[] = [];
+/** Enough for a story and the next one to overlap while Storybook switches between them. */
+const MAX_IDLE_WORKERS = 2;
+
+function takeWorker(): PooledWorker {
+  const reused = idleWorkers.pop();
+  if (reused) {
+    return reused;
+  }
+  const pooled: PooledWorker = {
+    worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'convex-story' }),
+    owner: null,
+    broken: false,
+  };
+  pooled.worker.addEventListener('message', (event: MessageEvent<WorkerToPage>) => pooled.owner?.receive(event.data));
+  pooled.worker.addEventListener('error', (event) => {
+    pooled.broken = true;
+    pooled.owner?.fail(new Error(`The story's Convex worker failed: ${event.message}`));
+  });
+  return pooled;
+}
+
+function giveBackWorker(pooled: PooledWorker) {
+  pooled.owner = null;
+  if (pooled.broken || idleWorkers.length >= MAX_IDLE_WORKERS) {
+    pooled.worker.terminate();
+    return;
+  }
+  idleWorkers.push(pooled);
+}
+
+/** Stops every idle worker, for tests of the addon itself. */
+export function clearWorkerPool() {
+  for (const pooled of idleWorkers.splice(0)) {
+    pooled.worker.terminate();
+  }
+}
 
 export type StoryBackendOptions = {
   database?: ConvexStoryDatabase;
@@ -56,31 +108,30 @@ export class StoryBackend {
   readonly client: ConvexReactClient;
   /** Seed `$key`s mapped to the ids the rows got. */
   ids: Record<string, string> = {};
-  private readonly worker: Worker;
+  private readonly pooled: PooledWorker;
   private readonly pending = new Map<number, { resolve: (value: JSONValue) => void; reject: (error: Error) => void }>();
   private readonly sockets = new Map<number, { deliver: (data: string) => void }>();
   private nextId = 1;
   private disposed = false;
 
   private constructor(private readonly identity: StoryIdentity | null) {
-    this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'convex-story' });
-    this.worker.addEventListener('message', (event: MessageEvent<WorkerToPage>) => this.receive(event.data));
-    this.worker.addEventListener('error', (event) => {
-      for (const { reject } of this.pending.values()) {
-        reject(new Error(`The story's Convex worker failed: ${event.message}`));
-      }
-      this.pending.clear();
-    });
+    this.pooled = takeWorker();
+    this.pooled.owner = this;
     this.client = new ConvexReactClient('https://storybook-addon-convex.convex.cloud', {
       webSocketConstructor: this.socketClass(),
       skipConvexDeploymentUrlCheck: true,
       unsavedChangesWarning: false,
     });
-    if (identity) {
-      const token = storyToken(identity);
-      this.client.setAuth(async () => token);
-    }
+    const token = identity ? storyToken(identity) : null;
+    const auth = { isLoading: false, isAuthenticated: token !== null, fetchAccessToken: async () => token };
+    this.useAuth = () => auth;
   }
+
+  /**
+   * The story's sign-in state, for `ConvexProviderWithAuth`: the viewer is signed in from the start,
+   * so `useConvexAuth()`, `<Authenticated>` and `<Unauthenticated>` behave as in the app.
+   */
+  readonly useAuth: () => { isLoading: boolean; isAuthenticated: boolean; fetchAccessToken: () => Promise<string | null> };
 
   static async start(options: StoryBackendOptions, signal?: AbortSignal): Promise<StoryBackend> {
     const backend = new StoryBackend(options.identity ?? null);
@@ -143,13 +194,28 @@ export class StoryBackend {
     if (this.disposed) {
       return;
     }
+    // Hang up first, so the worker forgets this story's subscriptions before the next story gets it.
+    for (const connection of this.sockets.keys()) {
+      this.post({ kind: 'socket-close', connection });
+    }
+    this.sockets.clear();
     this.disposed = true;
-    void this.client.close();
-    this.worker.terminate();
+    giveBackWorker(this.pooled);
+    this.fail(new Error('The story ended, so its Convex backend is gone.'));
+    // React may still unmount the story's provider, which talks to the client, so close it afterwards.
+    setTimeout(() => void this.client.close(), 0);
+  }
+
+  /** @internal Rejects every call still waiting for the worker. */
+  fail(error: Error) {
     for (const { reject } of this.pending.values()) {
-      reject(new Error('The story ended, so its Convex backend is gone.'));
+      reject(error);
     }
     this.pending.clear();
+  }
+
+  private post(message: PageToWorker) {
+    this.pooled.worker.postMessage(message);
   }
 
   private async call<Result>(
@@ -175,11 +241,12 @@ export class StoryBackend {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ ...message, id } as PageToWorker);
+      this.post({ ...message, id } as PageToWorker);
     });
   }
 
-  private receive(message: WorkerToPage) {
+  /** @internal A message from the worker, while this story owns it. */
+  receive(message: WorkerToPage) {
     if (message.kind === 'socket-message') {
       this.sockets.get(message.connection)?.deliver(message.data);
       return;
@@ -219,7 +286,7 @@ export class StoryBackend {
             }
           },
         });
-        backend.worker.postMessage({ kind: 'socket-open', connection: this.connection } satisfies PageToWorker);
+        backend.post({ kind: 'socket-open', connection: this.connection } satisfies PageToWorker);
         queueMicrotask(() => {
           if (this.readyState === StoryWebSocket.CONNECTING) {
             this.readyState = StoryWebSocket.OPEN;
@@ -230,7 +297,7 @@ export class StoryBackend {
 
       send(data: string) {
         if (!backend.disposed) {
-          backend.worker.postMessage({ kind: 'socket-send', connection: this.connection, data } satisfies PageToWorker);
+          backend.post({ kind: 'socket-send', connection: this.connection, data } satisfies PageToWorker);
         }
       }
 
@@ -241,7 +308,7 @@ export class StoryBackend {
         this.readyState = StoryWebSocket.CLOSED;
         backend.sockets.delete(this.connection);
         if (!backend.disposed) {
-          backend.worker.postMessage({ kind: 'socket-close', connection: this.connection } satisfies PageToWorker);
+          backend.post({ kind: 'socket-close', connection: this.connection } satisfies PageToWorker);
         }
         queueMicrotask(() => this.onclose?.(new CloseEvent('close', { code, reason })));
       }

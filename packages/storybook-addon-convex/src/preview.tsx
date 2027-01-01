@@ -1,4 +1,4 @@
-import { ConvexProvider } from 'convex/react';
+import { ConvexProviderWithAuth } from 'convex/react';
 import type { DecoratorFunction, LoaderFunction, StoryContext } from 'storybook/internal/types';
 
 import { StoryBackend } from './client';
@@ -36,7 +36,11 @@ const withConvex: DecoratorFunction = (Story, context) => {
   if (!backend) {
     return Story();
   }
-  return <ConvexProvider client={backend.client}>{Story({ args: backend.resolveArgs(context.args) }) as any}</ConvexProvider>;
+  return (
+    <ConvexProviderWithAuth client={backend.client} useAuth={backend.useAuth}>
+      {Story({ args: backend.resolveArgs(context.args) }) as any}
+    </ConvexProviderWithAuth>
+  );
 };
 
 export const decorators = [withConvex];

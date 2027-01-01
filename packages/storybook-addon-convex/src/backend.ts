@@ -15,6 +15,12 @@ export type StorybookBackend = {
    * With convex-helpers' Triggers: `(ctx) => triggers.wrapDB(ctx)`.
    */
   wrapSeedDb?: (ctx: GenericMutationCtx<any>) => GenericMutationCtx<any>;
+  /**
+   * Where Convex Auth's core component is mounted, when it isn't `auth`. Stories signed in with
+   * `convexAuthUser()` get a session there. Register the component in `components` with
+   * `registerCore` from `@convex-dev/auth/test`.
+   */
+  convexAuthComponent?: string;
 };
 
 /** The worker-side setup of the addon. Lives in its own file, which only the worker imports. */

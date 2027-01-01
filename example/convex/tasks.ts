@@ -3,7 +3,8 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
-import { mutation, query } from './_generated/server';
+import { query } from './_generated/server';
+import { mutation, taskCounts } from './functions';
 import { ANY_MEMBER, EDITORS, requireMember } from './lib';
 import { taskStatus } from './schema';
 
@@ -29,6 +30,17 @@ export const listByStatus = query({
       .order('desc')
       .paginate(paginationOpts);
     return { ...result, page: await Promise.all(result.page.map((task) => withAssignee(ctx, task))) };
+  },
+});
+
+/** How many tasks each column holds, read from the `taskCounts` aggregate rather than by counting rows. */
+export const counts = query({
+  args: { projectId: v.id('projects') },
+  handler: async (ctx, { projectId }) => {
+    await requireMember(ctx, projectId, ANY_MEMBER);
+    const count = (status: Doc<'tasks'>['status']) => taskCounts.count(ctx, { namespace: [projectId, status] });
+    const [todo, doing, done] = await Promise.all([count('todo'), count('doing'), count('done')]);
+    return { todo, doing, done };
   },
 });
 

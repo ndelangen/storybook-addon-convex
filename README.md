@@ -10,7 +10,7 @@ No mocks of your functions, and no deployment: your `convex/` folder runs on
 
 ![The example board after the "Add task" story ran](docs/add-task.png)
 
-> Status: a working prototype. It is not published to npm.
+> Status: an early release, on npm as `storybook-addon-convex`.
 
 ## Try it
 
@@ -25,20 +25,22 @@ npm test            # runs every story and its play function in headless Chromiu
 ## The example
 
 `example/` is a small team task board: users, projects with owner, editor and viewer roles,
-tasks with a status, comments, and an activity feed filled by a scheduled function. Its stories
-show what the addon can do:
+tasks with a status, comments, and an activity feed filled by a scheduled function. It signs in
+with [Convex Auth](https://labs.convex.dev/auth), keeps comment counts with
+[triggers](https://stack.convex.dev/triggers), and counts each column's tasks with the
+[aggregate component](https://www.convex.dev/components/aggregate). Its stories show what the addon can do:
 
 | Story | What it shows |
 | --- | --- |
-| ProjectList / Signed In, No Projects, Signed Out | Identity per story, through `ctx.auth.getUserIdentity()` |
-| ProjectBoard / Owner | `usePaginatedQuery` with **Load more** |
-| ProjectBoard / Add Task | A real mutation, then the scheduled function's activity entry arriving |
+| ProjectList / Signed In, No Projects, Signed Out | A Convex Auth user per story, through `getAuthUserId(ctx)` |
+| ProjectBoard / Owner | `usePaginatedQuery` with **Load more**; column counts from the aggregate component |
+| ProjectBoard / Add Task | A real mutation, then the scheduled function's activity entry arriving; the trigger updates the count |
 | ProjectBoard / Rejects Empty Title | A `ConvexError` from the server reaching the form |
 | ProjectBoard / Move Task | One write updating several live queries |
 | ProjectBoard / Live Update From Another User | A play function writing as a different user; the page updates live |
 | ProjectBoard / Viewer, Outsider | Access rules in the real functions |
 | ProjectBoard / Search | The schema's search index |
-| ProjectBoard / Comments | An optimistic update, replaced by the server's row |
+| ProjectBoard / Comments | An optimistic update, replaced by the server's row; a trigger keeps the task's comment count |
 
 ## How to use it in your project
 
@@ -74,9 +76,11 @@ export default defineStorybookBackend({
   modules: import.meta.glob(['../convex/**/*.ts', '!../convex/**/*.test.ts']),
   // components: (t) => aggregate.register(t, 'leaderboard'),
   // env: { SITE_URL: 'https://example.com' },
-  // wrapSeedDb: (ctx) => triggers.wrapDB(ctx),
+  // wrapSeedDb: triggers.wrapDB,
 });
 ```
+
+See [Components, triggers and Convex Auth](#components-triggers-and-convex-auth) for those options.
 
 **3. Give stories a database and a viewer** with `parameters.convex`:
 
@@ -107,8 +111,52 @@ export const SignedIn = meta.story({
 Rows are typed from your schema. A row with `$key` can be pointed at with `ref('key')` from any
 other row, the story's identity or its args; the addon inserts rows in an order that works.
 
-Your app keeps using `ConvexProvider` and the normal hooks. The addon wraps each story in a
-`ConvexProvider` whose `ConvexReactClient` is real; only its WebSocket is replaced.
+Your app keeps using the normal hooks. The addon wraps each story in a `ConvexProviderWithAuth`
+whose `ConvexReactClient` is real; only its WebSocket is replaced. So `useConvexAuth()` reports the
+story's viewer, and `<Authenticated>` / `<Unauthenticated>` render as they would in the app.
+
+## Components, triggers and Convex Auth
+
+The example uses all three; see [`example/.storybook/convex.backend.ts`](example/.storybook/convex.backend.ts).
+
+**Components.** Register each component your `convex.config.ts` uses, under the same name, with the
+test helper the component ships:
+
+```ts
+import { register as registerAggregate } from '@convex-dev/aggregate/test';
+import { registerCore } from '@convex-dev/auth/test';
+
+export default defineStorybookBackend({
+  schema,
+  modules: import.meta.glob(['../convex/**/*.ts', '!../convex/**/*.test.ts']),
+  components: (t) => {
+    registerCore(t, 'auth');
+    registerAggregate(t, 'taskCounts');
+  },
+});
+```
+
+These helpers ship as TypeScript with `import.meta.glob`, so the addon keeps your `@convex-dev/*` and
+`convex-helpers` dependencies out of Vite's prebundling, and loads the components' own test files
+as empty modules.
+
+**Triggers.** Pass `wrapSeedDb: triggers.wrapDB` (from `convex-helpers/server/triggers`), and seeded
+rows go through the same triggers as your mutations. Derived data, like the aggregate's counts or
+a denormalized `commentCount`, then starts out right without seeding it by hand.
+
+**Convex Auth.** Give a story a signed-in user with `convexAuthUser`:
+
+```ts
+import { convexAuthUser, ref } from 'storybook-addon-convex';
+
+parameters: { convex: { identity: convexAuthUser(ref('ada'), { name: 'Ada' }) } }
+```
+
+The worker opens a real session for that user in the Convex Auth component, so `getAuthUserId(ctx)`
+works in your functions as it does after a real sign-in. Use `identity: null` for a signed-out story. If
+your app uses another auth provider, pass an identity directly:
+`{ subject: ref('ada'), name: 'Ada' }`. The worker sets `CONVEX_CLOUD_URL` and `CONVEX_SITE_URL` to
+local addresses; a story's `env` can override them.
 
 ## How it works
 
@@ -131,8 +179,11 @@ Web Worker, one per story
   set, runs queries through `convex-test`, and after every mutation, action or scheduled function
   sends one `Transition` with the results that changed. Paginated queries get their end cursor
   pinned after the first read, as the real server's journal does, so pages stay gapless.
-- **Identity.** The story's identity is sent as an unsigned JWT through the client's normal
-  `setAuth`; the worker reads it and calls `convex-test`'s `withIdentity`.
+- **Identity.** The story's identity is sent as an unsigned JWT through `ConvexProviderWithAuth`;
+  the worker reads it and calls `convex-test`'s `withIdentity`. A `convexAuthUser` identity first
+  gets a real session from the Convex Auth component, whose id becomes the subject.
+- **Workers.** Workers are pooled: when a story ends, its worker goes back to the pool, and the next
+  story resets it (a fresh `convex-test` world, then its own seed). The example's 14 stories use two.
 - **Async context.** `convex-test` relies on Node's `AsyncLocalStorage`, which browsers don't have.
   The addon maps it onto Zone.js and lowers every `async` function that runs in the worker
   (your `convex/` folder, `convex`, `convex-test`, `convex-helpers`, `@convex-dev/*`) so Zone.js can
@@ -144,8 +195,6 @@ Web Worker, one per story
 - Only Vite builders (Storybook 11, Vite 8) and React.
 - No HTTP actions from the page, no file storage URLs, no Node-runtime (`"use node"`) actions, no crons.
 - Text search matches but is not ranked by relevance (a `convex-test` limit).
-- One worker per story, started fresh each time. The example's 14 stories run in about 4 seconds;
-  pooling workers, as Dune Zone does, would make large Storybooks faster.
 - `convex/_generated` in the example is written by hand, because `npx convex codegen` needs a
   deployment. Run `npx convex dev` against your own project to regenerate it.
 
