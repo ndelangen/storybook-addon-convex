@@ -12,6 +12,8 @@
 import type * as activity from "../activity.js";
 import type * as functions from "../functions.js";
 import type * as comments from "../comments.js";
+import type * as deployment from "../deployment.js";
+import type * as http from "../http.js";
 import type * as lib from "../lib.js";
 import type * as projects from "../projects.js";
 import type * as tasks from "../tasks.js";
@@ -28,6 +30,8 @@ const fullApi: ApiFromModules<{
   activity: typeof activity;
   functions: typeof functions;
   comments: typeof comments;
+  deployment: typeof deployment;
+  http: typeof http;
   lib: typeof lib;
   projects: typeof projects;
   tasks: typeof tasks;
