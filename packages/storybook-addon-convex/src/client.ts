@@ -6,6 +6,7 @@ import { ConvexError, convexToJson, jsonToConvex } from 'convex/values';
 import type { GenericId, JSONValue, Value } from 'convex/values';
 
 import type { CallKind, FetchResponse, PageToWorker, StoryIdentity, WorkerToPage } from './messages';
+import { STORY_ISSUER } from './messages';
 import { isSeedRef, resolveRefs } from './seed';
 import type { ConvexStoryDatabase } from './seed';
 
@@ -36,7 +37,7 @@ export function storyToken(identity: StoryIdentity): string {
     ...claims,
     // A subject made of seed references travels as it is; the worker resolves it.
     ...(typeof subject === 'string' ? { sub: subject } : { sub: 'storybook', storybook_subject: subject }),
-    iss: issuer ?? STORY_DEPLOYMENT_URL,
+    iss: issuer ?? STORY_ISSUER,
     iat: nowSeconds,
     exp: nowSeconds + 60 * 60 * 24,
   };
@@ -58,9 +59,12 @@ const MAX_IDLE_WORKERS = 2;
 const RETIRE_WAIT_MS = 2000;
 
 function takeWorker(): PooledWorker {
-  const reused = idleWorkers.pop();
-  if (reused) {
-    return reused;
+  let reused: PooledWorker | undefined;
+  while ((reused = idleWorkers.pop())) {
+    if (!reused.broken) {
+      return reused;
+    }
+    reused.worker.terminate();
   }
   const pooled: PooledWorker = {
     worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'convex-story' }),
@@ -354,6 +358,10 @@ export class StoryBackend {
     const backend = this;
     return storySocketClass({
       open: (connection, deliver, fail) => {
+        if (backend.disposed) {
+          fail();
+          return;
+        }
         backend.sockets.set(connection, { deliver, fail });
         backend.post({ kind: 'socket-open', connection, queryMode: backend.options.queryMode });
       },

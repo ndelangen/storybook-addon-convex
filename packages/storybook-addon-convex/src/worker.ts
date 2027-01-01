@@ -13,7 +13,7 @@ import backendModule from 'virtual:storybook-addon-convex/backend';
 
 import { NEVER_ANSWER } from './backend';
 import type { StorybookBackend } from './backend';
-import { isConvexAuthSubject } from './messages';
+import { STORY_ISSUER, isConvexAuthSubject } from './messages';
 import type { CallKind, FetchRequest, FetchResponse, PageToWorker, ResetMessage, StoryIdentity, WorkerToPage } from './messages';
 import { insertionOrder, isSeedRef, resolveRefs } from './seed';
 
@@ -41,7 +41,10 @@ async function reset({ documents, now, elapsed, env }: ResetMessage) {
   world = createWorld(env);
   ids = new Map();
   convexAuthSessions = new Map();
-  completedMutations.clear();
+  // Open connections keep their sessions; only what they ran against the old database is forgotten.
+  for (const completed of completedMutations.values()) {
+    completed.clear();
+  }
   const ordered = insertionOrder(documents);
   await world.run(async (rawCtx) => {
     const ctx = backend.wrapSeedDb ? backend.wrapSeedDb(rawCtx as GenericMutationCtx<any>) : rawCtx;
@@ -66,7 +69,8 @@ async function reset({ documents, now, elapsed, env }: ResetMessage) {
         }
       }
     }
-    for (const document of ordered) {
+    // Patches run in the order they are listed, after every row exists.
+    for (const document of documents) {
       if (document.patch) {
         const id = ids.get(document.key!);
         if (!id) {
@@ -142,7 +146,8 @@ async function resolveIdentity(identity: StoryIdentity | null): Promise<StoryIde
 
 async function asViewer(identity: StoryIdentity | null) {
   const resolved = await resolveIdentity(identity);
-  return resolved ? world.withIdentity(resolved as any) : world;
+  // The same issuer as the page's token, so a viewer has one tokenIdentifier everywhere.
+  return resolved ? world.withIdentity({ issuer: STORY_ISSUER, ...resolved } as any) : world;
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> {
@@ -485,6 +490,8 @@ async function handleAuthenticate(connection: Connection, message: Extract<Clien
     connection.identity = identity;
   } catch (error) {
     // A deployment drops the refused identity too; the client reconnects and signs in again.
+    // The page then renders signed out, so say why where the story's author will look.
+    console.error(`Storybook Convex: the story's viewer was refused: ${describeError(error).message}`);
     connection.identity = null;
     send(connection, { type: 'AuthError', error: describeError(error).message, baseVersion: message.baseVersion, authUpdateAttempted: true });
     return;

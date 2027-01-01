@@ -1,5 +1,8 @@
 import type { JSONValue } from 'convex/values';
 
+/** The issuer of every story identity, on the page and in direct calls alike. */
+export const STORY_ISSUER = 'https://storybook.invalid';
+
 import type { SeedDocument, SeedRef } from './seed';
 
 /**
