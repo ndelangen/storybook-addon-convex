@@ -15,6 +15,7 @@ import { NEVER_ANSWER } from './backend';
 import type { StorybookBackend } from './backend';
 import { STORY_ISSUER, isConvexAuthSubject } from './messages';
 import type { CallKind, FetchRequest, FetchResponse, PageToWorker, ResetMessage, StoryIdentity, WorkerToPage } from './messages';
+import { resetMutationHistory } from './mutationHistory';
 import { insertionOrder, isSeedRef, resolveRefs } from './seed';
 
 const backend = backendModule as StorybookBackend;
@@ -41,10 +42,7 @@ async function reset({ documents, now, elapsed, env }: ResetMessage) {
   world = createWorld(env);
   ids = new Map();
   convexAuthSessions = new Map();
-  // Open connections keep their sessions; only what they ran against the old database is forgotten.
-  for (const completed of completedMutations.values()) {
-    completed.clear();
-  }
+  resetMutationHistory(completedMutations, connections.values());
   const ordered = insertionOrder(documents);
   await world.run(async (rawCtx) => {
     const ctx = backend.wrapSeedDb ? backend.wrapSeedDb(rawCtx as GenericMutationCtx<any>) : rawCtx;
@@ -647,12 +645,15 @@ async function handle(message: PageToWorker) {
     }
     case 'call':
       return await reply(message.id, async () => {
-        const result = await run(message.call, message.name, jsonToConvex(message.args), message.identity, false);
-        if (message.call !== 'query') {
-          ts += 1;
-          await refreshAll();
+        try {
+          return await run(message.call, message.name, jsonToConvex(message.args), message.identity, false);
+        } finally {
+          // An action can commit a mutation before throwing.
+          if (message.call !== 'query') {
+            ts += 1;
+            await refreshAll();
+          }
         }
-        return result;
       });
     case 'fetch':
       return await reply(message.id, () => fetchHttp(message));
