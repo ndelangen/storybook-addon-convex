@@ -1,3 +1,4 @@
+import { api } from './_generated/api';
 import { v } from 'convex/values';
 import { action, query } from './_generated/server';
 
@@ -28,5 +29,14 @@ export const reachOut = action({
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
+  },
+});
+
+/** The comment commits even when the next step of the action fails. */
+export const commentThenFail = action({
+  args: { taskId: v.id('tasks') },
+  handler: async (ctx, { taskId }): Promise<never> => {
+    await ctx.runMutation(api.comments.add, { taskId, body: 'Ready for review.' });
+    throw new Error('Notification failed');
   },
 });

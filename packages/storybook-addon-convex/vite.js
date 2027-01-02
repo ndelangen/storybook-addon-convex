@@ -14,8 +14,6 @@ import { transformWithOxc } from 'vite';
 const here = dirname(fileURLToPath(import.meta.url));
 const BACKEND_ID = 'virtual:storybook-addon-convex/backend';
 const SCRIPT = /\.[cm]?[jt]sx?$/;
-/** `process.env` other than `process.env.NODE_ENV`, which the build still fills in. */
-const PROCESS_ENV = /(?<![\w$.])process\.env\b(?!\s*\.\s*NODE_ENV\b)/g;
 /** An import of a test tool, which marks a package file as test-only. */
 const TEST_TOOLS = /\bfrom\s+['"](vitest|@vitest\/[^'"]*|fast-check|@fast-check\/[^'"]*)['"]/;
 
@@ -138,13 +136,18 @@ export function convexStorybook(options) {
   const workerEnv = {
     name: 'storybook-addon-convex:worker-env',
     enforce: 'pre',
-    transform(code, id) {
+    async transform(code, id) {
       const file = id.split('?', 1)[0];
-      if (!SCRIPT.test(file) || !runsInWorker(file) || !PROCESS_ENV.test(code)) {
+      if (!SCRIPT.test(file) || !runsInWorker(file) || !code.includes('process')) {
         return;
       }
-      PROCESS_ENV.lastIndex = 0;
-      return { code: code.replace(PROCESS_ENV, 'globalThis.__STORYBOOK_CONVEX_ENV__'), map: null };
+      const result = await transformWithOxc(code, file, {
+        define: {
+          'process.env': 'globalThis.__STORYBOOK_CONVEX_ENV__',
+          'process.env.NODE_ENV': 'process.env.NODE_ENV',
+        },
+      });
+      return { code: result.code, map: result.map };
     },
   };
 

@@ -136,3 +136,13 @@ export const Comments = meta.story({
     await expect(await canvas.findByRole('button', { name: 'Comments on Test the guidance computer' })).toHaveTextContent('3');
   },
 });
+
+export const CommittedCommentAfterActionFailure = meta.story({
+  play: async ({ canvas, loaded }) => {
+    const backend = storyConvex({ loaded });
+    const card = await canvas.findByRole('button', { name: 'Comments on Test the guidance computer' });
+    await expect(card).toHaveTextContent('2');
+    await expect(backend.action(api.deployment.commentThenFail, { taskId: backend.id<'tasks'>('guidance') })).rejects.toThrow('Notification failed');
+    await waitFor(() => expect(card).toHaveTextContent('3'));
+  },
+});
